@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Symulator Ataków Cybernetycznych v2.6</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;700&family=Inter:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0a0a0a;
+            color: #e0e0e0;
+            overflow: hidden;
+            user-select: none;
+        }
+        #background-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: -1;
+            opacity: 0.2;
+        }
+        .tile {
+            background-color: rgba(20, 20, 20, 0.8);
+            border: 1px solid #2a2a2a;
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+            backdrop-filter: blur(5px);
+        }
+        .tile:hover {
+            transform: translateY(-10px);
+            box-shadow: 0 10px 20px rgba(0, 255, 135, 0.1), 0 0 15px rgba(0, 255, 135, 0.1);
+            border-color: rgba(0, 255, 135, 0.5);
+        }
+        .simulation-overlay {
+            font-family: 'Roboto Mono', monospace;
+            z-index: 100;
+        }
+        #victim-desktop {
+            background-image: url('https://placehold.co/1920x1080/0a192f/e0e0e0?text=Pulpit+Ofiary');
+            background-size: cover;
+            background-position: center;
+        }
+        .desktop-icon {
+            display: flex; flex-direction: column; align-items: center;
+            width: 80px; text-align: center; cursor: pointer;
+        }
+        .desktop-icon svg { width: 48px; height: 48px; margin-bottom: 4px; }
+        .window {
+            position: absolute; background-color: #2d3748; border: 1px solid #4a5568;
+            border-radius: 8px; box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+            resize: both; overflow: auto;
+        }
+        .window-header {
+            background-color: #1a202c; color: white; padding: 4px 8px;
+            cursor: move; font-weight: bold; border-top-left-radius: 7px; border-top-right-radius: 7px;
+        }
+        .window-body { padding: 12px; height: calc(100% - 28px); overflow-y: auto; }
+        #hacker-view {
+            background-color: rgba(0,0,0,0.85); border-left: 2px solid #00ff87;
+            backdrop-filter: blur(5px);
+        }
+        #hacker-view .log-line::before { content: '> '; color: #00ff87; }
+        .locked-file svg { filter: grayscale(100%) brightness(50%); }
+        .locked-file::after {
+            content: '🔒'; position: absolute; bottom: 15px;
+            right: 15px; font-size: 20px;
+        }
+        #back-to-menu-btn {
+            position: absolute; top: 20px; left: 50%;
+            transform: translateX(-50%); 
+            z-index: 10000;
+        }
+        #shutdown-screen {
+            position: absolute; inset: 0; background-color: black;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            opacity: 0; transition: opacity 1s ease-in; z-index: 9998;
+        }
+    </style>
+</head>
+<body class="bg-black">
+    <canvas id="background-canvas"></canvas>
+
+    <div id="main-content" class="container mx-auto px-4 py-12">
+        <header class="text-center mb-12">
+            <h1 class="text-4xl md:text-6xl font-black text-white uppercase tracking-wider">Cyber Ataki</h1>
+            <p class="text-lg md:text-xl text-gray-400 mt-2">Doświadcz Skutków na Własnej Skórze</p>
+        </header>
+        <div id="attack-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6"></div>
+    </div>
+
+    <!-- Pełnoekranowa symulacja z pulpitem -->
+    <div id="simulation-overlay" class="simulation-overlay fixed inset-0 bg-black flex-col items-center justify-center text-white p-0 hidden">
+        <div id="victim-desktop" class="relative w-full h-full">
+            <!-- Ikony i okna będą dodawane tutaj -->
+        </div>
+        <div id="hacker-view" class="absolute top-0 right-0 h-full w-1/4 p-4 text-sm text-green-400 overflow-y-auto">
+            <h3 class="font-bold text-lg border-b border-green-500 pb-2 mb-2">KONSOLA HAKERA</h3>
+            <div id="hacker-log"></div>
+        </div>
+    </div>
+    
+    <script>
+        const attacks = [
+            { id: 'ddos', name: 'DDoS', description: 'Symulacja paraliżu systemu przez przeciążenie ruchem sieciowym.' },
+            { id: 'malware', name: 'Malware / Ransomware', description: 'Doświadcz przejęcia kontroli nad komputerem i żądania okupu.' },
+            { id: 'brute_force', name: 'Brute Force', description: 'Zobacz, jak automat łamie Twoje hasło i blokuje Ci dostęp.' },
+            { id: 'mitm', name: 'Man-in-the-Middle', description: 'Bądź świadkiem przechwycenia danych podczas logowania do banku.' },
+            { id: 'xss', name: 'Cross-Site Scripting (XSS)', description: 'Zobacz, jak złośliwy kod na stronie kradnie Twoje informacje.' },
+            { id: 'sql_injection', name: 'SQL Injection', description: 'Obserwuj wyciek danych z bazy po wprowadzeniu spreparowanego zapytania.' },
+            { id: 'cryptojacking', name: 'Cryptojacking', description: 'Poczuj, jak Twój komputer zwalnia, kopiąc kryptowaluty dla hakera.' },
+            { id: 'social_engineering', name: 'Inżynieria Społeczna', description: 'Daj się nabrać na fałszywą wiadomość i zobacz konsekwencje.' }
+        ];
+        const desktopFiles = [
+            { name: 'Moje Dokumenty', type: 'folder' }, { name: 'Zdjęcia z wakacji', type: 'folder' },
+            { name: 'Projekt_XYZ.docx', type: 'file' }, { name: 'hasla.txt', type: 'file' },
+            { name: 'Przeglądarka', type: 'browser' }, { name: 'Poczta', type: 'email' },
+            { name: 'Panel Firmowy', type: 'app' }
+        ];
+
+        const attackGrid = document.getElementById('attack-grid');
+        const simulationOverlay = document.getElementById('simulation-overlay');
+        const victimDesktop = document.getElementById('victim-desktop');
+        const hackerLog = document.getElementById('hacker-log');
+        let mouseMoveListener = null;
+
+        const canvas = document.getElementById('background-canvas');
+        const ctx = canvas.getContext('2d');
+        canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+        const letters = '01'; const fontSize = 14;
+        const columns = canvas.width / fontSize;
+        const drops = Array(Math.floor(columns)).fill(1);
+        function drawBackground() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.05)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#00ff87'; ctx.font = fontSize + 'px monospace';
+            for (let i = 0; i < drops.length; i++) {
+                const text = letters.charAt(Math.floor(Math.random() * letters.length));
+                ctx.fillText(text, i * fontSize, drops[i] * fontSize);
+                if (drops[i] * fontSize > canvas.height && Math.random() > 0.975) drops[i] = 0;
+                drops[i]++;
+            }
+        }
+        let bgInterval = setInterval(drawBackground, 50);
+
+        function addHackerLog(text, delay = 100) {
+            return new Promise(resolve => {
+                setTimeout(() => {
+                    const line = document.createElement('div');
+                    line.className = 'log-line';
+                    line.textContent = text;
+                    hackerLog.appendChild(line);
+                    hackerLog.scrollTop = hackerLog.scrollHeight;
+                    resolve();
+                }, delay);
+            });
+        }
+
+        function createDesktopIcons() {
+            const iconsContainer = document.createElement('div');
+            iconsContainer.id = 'desktop-icons-container';
+            iconsContainer.className = 'absolute top-5 left-5 flex flex-col gap-4';
+            desktopFiles.forEach(file => {
+                const icon = document.createElement('div');
+                icon.className = 'desktop-icon text-white';
+                icon.dataset.filename = file.name;
+                let iconSvg = '';
+                if (file.type === 'folder') iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z" /></svg>`;
+                else if (file.type === 'browser') iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21a9 9 0 100-18 9 9 0 000 18z" /><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 12a7.5 7.5 0 11-15 0 7.5 7.5 0 0115 0z" /></svg>`;
+                else if (file.type === 'email') iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75" /></svg>`;
+                else iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" /></svg>`;
+                icon.innerHTML = `${iconSvg}<span>${file.name}</span>`;
+                iconsContainer.appendChild(icon);
+            });
+            victimDesktop.appendChild(iconsContainer);
+        }
+
+        function createWindow(title, content, top = '15%', left = '15%', width = '500px', height = '300px', zIndex = null) {
+            const win = document.createElement('div');
+            win.className = 'window';
+            win.style.top = top; win.style.left = left;
+            win.style.width = width; win.style.height = height;
+            if (zIndex) {
+                win.style.zIndex = zIndex;
+            }
+            win.innerHTML = `<div class="window-header">${title}</div><div class="window-body">${content}</div>`;
+            victimDesktop.appendChild(win);
+            
+            // Make window draggable
+            const header = win.querySelector('.window-header');
+            let isDragging = false;
+            let offsetX, offsetY;
+            header.addEventListener('mousedown', (e) => {
+                isDragging = true;
+                offsetX = e.clientX - win.offsetLeft;
+                offsetY = e.clientY - win.offsetTop;
+                document.querySelectorAll('.window').forEach(w => w.style.zIndex--);
+                win.style.zIndex = 100 + document.querySelectorAll('.window').length;
+            });
+            document.addEventListener('mousemove', (e) => {
+                if(isDragging) {
+                    win.style.left = `${e.clientX - offsetX}px`;
+                    win.style.top = `${e.clientY - offsetY}px`;
+                }
+            });
+            document.addEventListener('mouseup', () => {
+                isDragging = false;
+            });
+
+            return win;
+        }
+
+        function createTiles() {
+            attackGrid.innerHTML = '';
+            attacks.forEach(attack => {
+                const tile = document.createElement('div');
+                tile.className = 'tile rounded-lg p-6 cursor-pointer flex flex-col justify-between h-48';
+                tile.dataset.attack = attack.id;
+                tile.innerHTML = `<div><h3 class="text-2xl font-bold text-green-400">${attack.name}</h3><p class="text-gray-400 mt-2 text-sm">${attack.description}</p></div><span class="text-green-500 font-bold self-end">URUCHOM SYMULACJĘ &rarr;</span>`;
+                tile.addEventListener('click', () => startSimulation(attack.id));
+                attackGrid.appendChild(tile);
+            });
+        }
+
+        function startSimulation(attackId) {
+            hackerLog.innerHTML = '';
+            victimDesktop.innerHTML = '';
+            victimDesktop.style.cursor = 'default';
+            if (mouseMoveListener) {
+                document.removeEventListener('mousemove', mouseMoveListener);
+                mouseMoveListener = null;
+            }
+            createDesktopIcons();
+            simulationOverlay.classList.remove('hidden');
+            simulationOverlay.classList.add('flex');
+            document.getElementById('main-content').classList.add('hidden');
+
+            const simulationFunction = window[`simulate_${attackId}`];
+            if (typeof simulationFunction === 'function') simulationFunction();
+        }
+
+        function endSimulation() {
+            const existingBtn = document.getElementById('back-to-menu-btn');
+            if (existingBtn) return;
+
+            const backButton = document.createElement('button');
+            backButton.id = 'back-to-menu-btn';
+            backButton.className = 'bg-red-500 hover:bg-red-600 text-white font-bold py-3 px-8 rounded-lg text-lg transition-colors shadow-lg';
+            backButton.textContent = 'SPRAWDŹ INNY ATAK';
+            backButton.onclick = () => {
+                simulationOverlay.classList.add('hidden');
+                simulationOverlay.classList.remove('flex');
+                document.getElementById('main-content').classList.remove('hidden');
+                backButton.remove();
+            };
+            simulationOverlay.appendChild(backButton);
+        }
+        
+        // --- SCENARIUSZE ATAKÓW ---
+
+        async function simulate_ddos() {
+            await addHackerLog('Inicjowanie botnetu...');
+            await addHackerLog('Cel: 192.168.1.101', 500);
+            await addHackerLog('Uruchamianie ataku typu UDP Flood...', 500);
+            
+            const taskManagerContent = `
+                <div class="bg-[#1e1e1e] text-white flex flex-col h-full text-sm font-sans">
+                    <div class="flex border-b border-gray-500 text-xs">
+                        <div class="px-3 py-1 bg-[#085394] border-b-2 border-blue-400">Wydajność</div>
+                        <div class="px-3 py-1 text-gray-400">Procesy</div>
+                        <div class="px-3 py-1 text-gray-400">Użytkownicy</div>
+                    </div>
+                    <div class="p-2 flex-grow flex">
+                        <div class="w-1/3 pr-2 border-r border-gray-500 space-y-2">
+                            <div id="tm-cpu" class="p-2 border border-transparent bg-[#1e1e1e] rounded cursor-pointer">
+                                <p class="font-bold">CPU</p>
+                                <p id="tm-cpu-val" class="text-xl">5 %</p>
+                            </div>
+                            <div id="tm-net" class="p-2 border border-blue-400 bg-[#263248] rounded cursor-pointer">
+                                <p class="font-bold">Ethernet</p>
+                                <p id="tm-net-val" class="text-xs">S: 0,1 O: 0,2 Kb/s</p>
+                            </div>
+                        </div>
+                        <div class="w-2/3 pl-2">
+                            <p class="font-bold text-lg">Ethernet</p>
+                            <p class="text-xs">S: <span id="tm-net-s">0,1</span> O: <span id="tm-net-o">0,2</span> Kb/s</p>
+                            <canvas id="network-chart"></canvas>
+                            <p class="font-bold text-lg mt-2">CPU</p>
+                            <p class="text-xs">Użycie: <span id="tm-cpu-p">5</span>%</p>
+                            <canvas id="cpu-chart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            `;
+            const taskManager = createWindow('Menedżer zadań', taskManagerContent, '15%', '20%', '800px', '500px');
+            
+            const cpuCanvas = document.getElementById('cpu-chart');
+            const netCanvas = document.getElementById('network-chart');
+            const cpuCtx = cpuCanvas.getContext('2d');
+            const netCtx = netCanvas.getContext('2d');
+            
+            let cpuData = Array(60).fill(5);
+            let netData = Array(60).fill(1);
+            let attackStage = 0;
+            let netIntensity = 0;
+            let cpuIntensity = 0;
+            let animationFrameId;
+
+            function drawSimpleChart(ctx, data, color) {
+                ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+                ctx.fillStyle = 'rgba(59, 130, 246, 0.1)';
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+
+                ctx.beginPath();
+                ctx.moveTo(0, ctx.canvas.height - (data[0] / 100) * ctx.canvas.height);
+                for (let i = 0; i < data.length; i++) {
+                    const x = i * (ctx.canvas.width / 60);
+                    const y = ctx.canvas.height - (data[i] / 100) * ctx.canvas.height;
+                    ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+                ctx.lineTo(ctx.canvas.width, ctx.canvas.height);
+                ctx.lineTo(0, ctx.canvas.height);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            function updateCharts() {
+                if (attackStage === 1) { // Network attack ramp-up
+                    if (netIntensity < 100) netIntensity += 2;
+                    netData.push((Math.random() * 15 + 85) * (netIntensity / 100));
+                    cpuData.push(Math.random() * 10 + 10);
+                } else if (attackStage === 2) { // CPU attack ramp-up
+                    if (cpuIntensity < 100) cpuIntensity += 2;
+                    netData.push(Math.random() * 15 + 85);
+                    cpuData.push((Math.random() * 20 + 80) * (cpuIntensity / 100));
+                } else { // Normal
+                    netData.push(Math.random() * 2);
+                    cpuData.push(Math.random() * 5 + 3);
+                }
+                if(netData.length > 60) netData.shift();
+                if(cpuData.length > 60) cpuData.shift();
+
+                drawSimpleChart(netCtx, netData, '#3b82f6');
+                drawSimpleChart(cpuCtx, cpuData, '#3b82f6');
+                
+                const currentNet = netData[netData.length-1];
+                const currentCpu = cpuData[cpuData.length-1];
+                document.getElementById('tm-net-val').textContent = `S: ${ (currentNet * 8).toFixed(1) } O: ${ (currentNet * 1.2).toFixed(1) } Mb/s`;
+                document.getElementById('tm-net-s').textContent = `${ (currentNet * 8).toFixed(1) }`;
+                document.getElementById('tm-net-o').textContent = `${ (currentNet * 1.2).toFixed(1) }`;
+                document.getElementById('tm-cpu-val').textContent = `${Math.round(currentCpu)} %`;
+                document.getElementById('tm-cpu-p').textContent = `${Math.round(currentCpu)}`;
+
+                if(attackStage === 2) {
+                    document.getElementById('tm-cpu').classList.add('border-blue-400', 'bg-[#263248]');
+                    document.getElementById('tm-net').classList.remove('border-blue-400', 'bg-[#263248]');
+                }
+
+                animationFrameId = requestAnimationFrame(updateCharts);
+            }
+            
+            updateCharts();
+
+            await addHackerLog('Etap 1: Atak na sieć...', 2000);
+            attackStage = 1;
+
+            await new Promise(res => setTimeout(res, 4000));
+            await addHackerLog('Sieć zapchana. Etap 2: Atak na CPU...', 1000);
+            attackStage = 2;
+            
+            await new Promise(res => setTimeout(res, 4000));
+            await addHackerLog('System niestabilny. Atak udany.', 500);
+            cancelAnimationFrame(animationFrameId);
+            
+            const shutdownScreen = document.createElement('div');
+            shutdownScreen.id = 'shutdown-screen';
+            shutdownScreen.innerHTML = `<h2 class="text-3xl font-bold text-blue-400">SYSTEM ERROR</h2><p class="text-xl mt-4">Trwa zamykanie systemu...</p>`;
+            victimDesktop.appendChild(shutdownScreen);
+            setTimeout(() => { shutdownScreen.style.opacity = '1'; }, 100);
+            setTimeout(endSimulation, 2000);
+        }
+
+        async function simulate_malware() {
+            await addHackerLog('Kompilowanie ładunku ransomware...');
+            await addHackerLog('Wstrzykiwanie do `niewinny_instalator.exe`', 500);
+            await addHackerLog('Oczekiwanie na uruchomienie przez ofiarę...', 1000);
+
+            const alertWindow = createWindow('Pobieranie zakończone', '<p>Plik `niewinny_instalator.exe` został pobrany. Uruchomić?</p><button id="run-malware" class="bg-blue-500 p-2 rounded mt-4">Uruchom</button>', '30%', '30%', '400px', '150px');
+            
+            document.getElementById('run-malware').onclick = async () => {
+                alertWindow.remove();
+                await addHackerLog('Ofiara uruchomiła ładunek!', 200);
+                await addHackerLog('Rozpoczynanie szyfrowania plików...', 500);
+
+                const icons = document.querySelectorAll('.desktop-icon');
+                for(const icon of icons) {
+                    await addHackerLog(`Szyfrowanie ${icon.dataset.filename}...`, 50);
+                    icon.classList.add('locked-file');
+                    const originalName = icon.dataset.filename;
+                    icon.querySelector('span').textContent = originalName + '.locked';
+                    icon.onclick = () => {
+                        const encryptedContent = Array(200).fill(0).map(() => String.fromCharCode(Math.random() * (126 - 33) + 33)).join('');
+                        createWindow(`${originalName}.locked - Notatnik`, `<pre class="whitespace-pre-wrap text-xs text-gray-400">${encryptedContent}</pre>`, `${Math.random()*40+10}%`, `${Math.random()*40+10}%`, '400px', '300px');
+                    }
+                }
+                await addHackerLog('Szyfrowanie ukończone.', 500);
+                await addHackerLog('Wyświetlanie notatki z okupem.', 200);
+
+                createWindow('TWOJE PLIKI SĄ ZASZYFROWANE!', `<div class="text-center text-white"><h1 class="text-2xl font-bold text-red-500 mb-2">OKUP!</h1><p class="text-sm">Twoje pliki zostały zaszyfrowane. Zapłać 0.5 BTC, aby je odzyskać.</p><div class="text-4xl font-bold text-yellow-300 my-4">23:59:59</div></div>`, '20%', '25%', '600px', '250px');
+                
+                setTimeout(endSimulation, 2000);
+            };
+        }
+        
+        async function simulate_social_engineering() {
+            await addHackerLog("Przygotowywanie kampanii phishingowej...");
+            await addHackerLog("Cel: ofiara@example.com", 500);
+            await addHackerLog("Wysyłanie fałszywej wiadomości e-mail z banku...", 1000);
+
+            const emailClient = createWindow("Klient Poczty", `<div class="bg-gray-800 p-2 rounded cursor-pointer border-l-4 border-yellow-400"><p class="font-bold">Od: Bezpieczeństwo Banku</p><p>Temat: PILNE: Wymagana weryfikacja konta!</p></div>`, '10%', '10%', '700px', '500px');
+
+            emailClient.querySelector('.window-body > div').onclick = () => {
+                emailClient.querySelector('.window-body').innerHTML = `<h3 class="font-bold text-lg">PILNE: Wymagana weryfikacja konta!</h3><p class="mt-4">Drogi kliencie,</p><p class="mt-2">Wykryliśmy podejrzaną aktywność. Kliknij link poniżej, aby zweryfikować konto.</p><a href="#" id="phishing-link" class="text-blue-400 underline">https://twoj-bank.pl.com/weryfikacja</a>`;
+                
+                document.getElementById('phishing-link').onclick = async (e) => {
+                    e.preventDefault();
+                    await addHackerLog("Ofiara kliknęła link!", 200);
+                    await addHackerLog("Wyświetlanie fałszywej strony logowania.", 500);
+
+                    const fakeLogin = createWindow("Logowanie do Banku", `<input id="phishing-login" type="text" placeholder="Login" value="jan.kowalski" class="w-full p-2 bg-gray-800 rounded mb-2 text-white"><input id="phishing-pass" type="password" placeholder="Hasło" class="w-full p-2 bg-gray-800 rounded mb-4 text-white"><button id="fake-login-btn" class="bg-blue-600 p-2 rounded w-full">Zaloguj</button>`, '25%', '30%', '400px', '200px');
+
+                    document.getElementById('fake-login-btn').onclick = async () => {
+                        const login = document.getElementById('phishing-login').value;
+                        const pass = document.getElementById('phishing-pass').value;
+                        await addHackerLog("Przechwytywanie danych logowania...", 200);
+                        await addHackerLog(`Login: ${login}`, 500);
+                        await addHackerLog(`Hasło: ${pass}`, 500);
+                        await addHackerLog("Dane przechwycone. Dostęp uzyskany.", 1000);
+                        
+                        fakeLogin.remove();
+                        emailClient.remove();
+                        
+                        createWindow("Błąd", `<p class="text-red-500 font-bold text-xl">Dane logowania skradzione!</p>`, '40%', '40%', '300px', '100px');
+                        setTimeout(endSimulation, 2000);
+                    }
+                }
+            }
+        }
+
+        async function simulate_brute_force() {
+            await addHackerLog("Cel: Panel Firmowy (user: admin)");
+            await addHackerLog("Ładowanie słownika: rockyou.txt (fragment)", 500);
+            await addHackerLog("Rozpoczynanie ataku Brute Force...", 500);
+
+            const loginWindow = createWindow("Panel Firmowy - Logowanie", `<div class="flex flex-col items-center"><p>Login: admin</p><input type="password" id="bf-pass" class="bg-gray-700 my-2 p-1 rounded w-full font-mono"><p id="bf-status" class="text-red-500 h-6"></p></div>`, '30%', '40%');
+            const passInput = document.getElementById('bf-pass');
+            const statusEl = document.getElementById('bf-status');
+            
+            const passwords = Array(50).fill(0).map(() => Math.random().toString(36).substring(2, 10));
+            passwords.push('secret123'); // Correct password
+            
+            for (const pass of passwords) {
+                await addHackerLog(`Próba: ${pass}...`, 10);
+                passInput.value = pass;
+                if (pass !== 'secret123') {
+                    statusEl.textContent = "Nieprawidłowe hasło!";
+                } else {
+                    await addHackerLog(`... SUKCES!`, 0);
+                    statusEl.textContent = "";
+                    loginWindow.remove();
+                    await addHackerLog("Uzyskano dostęp. Blokowanie konta...", 500);
+                    createWindow("Konto Zablokowane", `<p class="text-xl text-red-400 font-bold text-center">Twoje konto zostało przejęte i zablokowane.</p>`, '25%', '35%', '400px', '120px');
+                    setTimeout(endSimulation, 2000);
+                    return;
+                }
+                await new Promise(res => setTimeout(res, 20));
+            }
+        }
+
+        async function simulate_mitm() {
+            await addHackerLog("Uruchamianie nasłuchu w sieci lokalnej (ARP spoofing)...");
+            await addHackerLog("Oczekiwanie na próbę logowania do banku...", 1000);
+
+            const browser = createWindow("Przeglądarka", `<div class="text-center p-4"><p>Kliknij, aby przejść do strony banku.</p><button id="go-to-bank" class="bg-blue-500 p-2 rounded mt-4">Bank Moich Pieniędzy</button></div>`);
+            
+            document.getElementById('go-to-bank').onclick = async () => {
+                browser.querySelector('.window-body').innerHTML = `<div class="p-4 bg-white text-black rounded"><h2 class="font-bold text-xl">Logowanie do Banku</h2><input id="mitm-login" placeholder="Login" class="border p-1 w-full my-2"><input id="mitm-pass" type="password" placeholder="Hasło" class="border p-1 w-full mb-2"><button id="mitm-login-btn" class="bg-blue-600 text-white p-2 w-full rounded">Zaloguj</button></div>`;
+                
+                document.getElementById('mitm-login-btn').onclick = async () => {
+                    const login = document.getElementById('mitm-login').value || 'j.kowalski';
+                    const pass = document.getElementById('mitm-pass').value || 'superT@jneH@slo';
+                    await addHackerLog("Przechwycono ruch SSL...");
+                    await addHackerLog(`Przechwycono dane: login=${login}, hasło=${pass}`, 500);
+                    
+                    browser.remove();
+                    const bankAppContent = `
+                        <div class="bg-white text-gray-800 rounded-lg h-full flex flex-col font-sans">
+                            <div class="p-3 bg-gray-100 border-b flex justify-between items-center">
+                                <svg class="h-8" viewBox="0 0 200 50"><path fill="#000" d="M22.5 4.2h-19v38.1h19v-8.8h-11v-7.3h11v-8.8h-11v-7.3h11v-6zm25.8 0h-9.4v38.1h9.4v-38.1zm22.1 0h-19v38.1h19v-8.8h-11v-7.3h11v-8.8h-11v-7.3h11v-6zm25.8 0h-9.4v38.1h9.4v-38.1zm22.1 0h-19v38.1h19v-8.8h-11v-7.3h11v-8.8h-11v-7.3h11v-6zm25.8 0h-9.4v38.1h9.4v-38.1zm22.1 0h-19v38.1h19v-8.8h-11v-7.3h11v-8.8h-11v-7.3h11v-6z"/></svg>
+                                <span class="font-bold">Jan Kowalski</span>
+                            </div>
+                            <div class="p-4 text-center bg-blue-600 text-white">
+                                <p class="opacity-75">Dostępne środki</p>
+                                <p id="balance" class="text-3xl font-bold tracking-wider">15 432,50 PLN</p>
+                            </div>
+                            <div id="transaction-history" class="p-3 flex-grow overflow-y-auto">
+                                <h3 class="font-bold text-gray-600 mb-2">Ostatnie transakcje</h3>
+                                <div class="flex justify-between items-center py-2 border-b"><div><p>Przelew do ZUS</p><p class="text-xs text-gray-500">03-08-2025</p></div><p class="font-bold text-red-600">-450,00 PLN</p></div>
+                                <div class="flex justify-between items-center py-2 border-b"><div><p>Sklep spożywczy</p><p class="text-xs text-gray-500">02-08-2025</p></div><p class="font-bold text-red-600">-87,30 PLN</p></div>
+                                <div class="flex justify-between items-center py-2 border-b"><div><p>Wynagrodzenie</p><p class="text-xs text-gray-500">01-08-2025</p></div><p class="font-bold text-green-600">+5 200,00 PLN</p></div>
+                            </div>
+                            <div class="p-2 bg-gray-100 border-t flex justify-around text-xs text-blue-700">
+                                <div class="text-center"><svg class="w-6 h-6 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v.01M12 6v-1h4v1h-4zm-4 6v-1h4v1h-4zm-2 4v-1h4v1h-4z"></path></svg><span>Płatności</span></div>
+                                <div class="text-center text-blue-900 font-bold"><svg class="w-6 h-6 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M3 14h18m-9-4v8m-7-4h.01M12 6h.01M17 6h.01M7 18h.01M12 18h.01M17 18h.01M7 6h.01"></path></svg><span>Historia</span></div>
+                                <div class="text-center"><svg class="w-6 h-6 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg><span>Więcej</span></div>
+                            </div>
+                        </div>
+                    `;
+                    const bankWindow = createWindow('IKO', bankAppContent, '10%', '15%', '375px', '667px');
+                    
+                    await addHackerLog("Zlecanie fałszywego przelewu...", 1000);
+                    
+                    let balance = 15432.50;
+                    const initialBalance = balance;
+                    const balanceEl = document.getElementById('balance');
+                    const historyEl = document.getElementById('transaction-history');
+
+                    const interval = setInterval(() => {
+                        balance -= Math.random() * 2000 + 1000;
+                        if (balance <= 0) {
+                            balance = 0;
+                            clearInterval(interval);
+                            addHackerLog("Konto wyczyszczone. Atak zakończony.", 500);
+                            
+                            const finalTransaction = document.createElement('div');
+                            finalTransaction.className = 'flex justify-between items-center py-2 border-b';
+                            finalTransaction.innerHTML = `<div><p>Przelew dla hakera</p><p class="text-xs text-gray-500">04-08-2025</p></div><p class="font-bold text-red-600">-${initialBalance.toFixed(2).replace('.', ',')} PLN</p>`;
+                            historyEl.insertBefore(finalTransaction, historyEl.children[1]);
+                            
+                            setTimeout(endSimulation, 2000);
+                        }
+                        balanceEl.textContent = `${balance.toFixed(2).replace('.', ',')} PLN`;
+                        balanceEl.classList.remove('text-green-400');
+                        balanceEl.classList.add('text-red-500');
+                    }, 400);
+                };
+            };
+        }
+
+        async function simulate_xss() {
+            await addHackerLog("Znaleziono podatność XSS w polu komentarza na blogu.");
+            await addHackerLog("Wstrzykiwanie skryptu kradnącego ciasteczka sesji...", 500);
+
+            createWindow("Blog Technologiczny", `<h2 class="font-bold">Najnowszy wpis</h2><p>Treść artykułu...</p><div class="mt-4 bg-gray-700 p-2 rounded"><b>Komentarze:</b><p class="mt-2"><b>Haker:</b> Ciekawy wpis! &lt;script&gt;// złośliwy kod&lt;/script&gt;</p></div>`);
+            
+            await addHackerLog("Oczekiwanie, aż ofiara odwiedzi stronę...", 1500);
+            
+            const fakeAd = createWindow('Reklama', `<div class="text-center"><p class="text-2xl font-bold text-yellow-300">WYGRAŁEŚ!</p><p>Kliknij, aby odebrać darmowego iPhone'a!</p><button id="xss-trap-btn" class="bg-green-500 text-black font-bold p-4 rounded-lg mt-4">ODBIERZ NAGRODĘ</button></div>`, '25%', '35%', '450px', '200px');
+            
+            document.getElementById('xss-trap-btn').onclick = async () => {
+                fakeAd.remove();
+                await addHackerLog("Ofiara kliknęła w pułapkę. Skrypt wykonany!", 200);
+                await addHackerLog("Przechwycono ciasteczko sesji: session_id=...xyz", 500);
+                await addHackerLog("Przejmowanie sesji...", 500);
+                createWindow("Sesja Przejęta", `<p class="text-red-500 font-bold">Twoja sesja logowania została przejęta przez atakującego!</p>`, '50%', '30%', '400px', '120px');
+                setTimeout(endSimulation, 3000);
+            };
+        }
+
+        async function simulate_sql_injection() {
+            await addHackerLog("Skanowanie strony w poszukiwaniu podatności SQL Injection...");
+            await addHackerLog("Znaleziono podatny formularz logowania.", 500);
+            await addHackerLog("Przygotowywanie złośliwego zapytania (payload)...", 500);
+
+            const appWindow = createWindow("Panel Firmowy - Logowanie", `<p>Login:</p><input id="sql-login" value="admin'--" class="bg-gray-700 w-full p-1 my-2 font-mono"><p>Hasło:</p><input type="password" class="bg-gray-700 w-full p-1 my-2 font-mono"><button id="sql-btn" class="bg-blue-500 p-2 rounded mt-2">Zaloguj</button>`);
+            
+            document.getElementById('sql-btn').onclick = async () => {
+                await addHackerLog("Wysyłanie zapytania: SELECT * FROM users WHERE username='admin'--' AND password='...'", 200);
+                await addHackerLog("Komentarz '--' zneutralizował sprawdzanie hasła!", 500);
+                await addHackerLog("Uzyskano dostęp jako administrator!", 500);
+                
+                appWindow.remove();
+                const adminPanel = createWindow("Panel Administratora - Wyciek Danych", `<p class="text-red-500">Uruchamianie zrzutu bazy danych...</p><pre id="sql-results" class="mt-2 text-xs text-green-400 bg-black p-2 h-48 overflow-y-auto"></pre>`);
+                const resultsEl = document.getElementById('sql-results');
+
+                const data = [
+                    "ID | USERNAME | EMAIL | PASS_HASH",
+                    "-------------------------------------------------",
+                    "1 | admin | admin@corp.net | 21232f297a57a5a743894a0e4a801fc3",
+                    "2 | jkowalski | j.kowalski@corp.net | 5f4dcc3b5aa765d61d8327deb882cf99",
+                    "3 | anowak | a.nowak@corp.net | 7c6a180b36896a0a8c02787eeafb0e4c"
+                ];
+                
+                for(const line of data) {
+                    await addHackerLog(`Wyciek danych: ${line.split('|')[1] || ''}`);
+                    resultsEl.textContent += line + '\n';
+                    await new Promise(res => setTimeout(res, 400));
+                }
+                
+                await addHackerLog("Wyciek danych zakończony.", 500);
+                setTimeout(endSimulation, 3000);
+            };
+        }
+
+        async function simulate_cryptojacking() {
+            await addHackerLog("Wstrzykiwanie skryptu kopiącego Monero na stronę...");
+            await addHackerLog("Skrypt aktywny. Oczekiwanie na ofiarę.", 500);
+            await addHackerLog("Ofiara weszła na stronę. Rozpoczynanie kopania...", 1500);
+            
+            const taskManagerContent = `
+                <div class="bg-[#1e1e1e] text-white flex flex-col h-full text-sm font-sans">
+                    <div class="flex border-b border-gray-500 text-xs">
+                        <div class="px-3 py-1 bg-[#085394] border-b-2 border-blue-400">Wydajność</div>
+                        <div class="px-3 py-1 text-gray-400">Procesy</div>
+                        <div class="px-3 py-1 text-gray-400">Użytkownicy</div>
+                    </div>
+                    <div class="p-2 flex-grow flex">
+                        <div class="w-1/3 pr-2 border-r border-gray-500 space-y-2">
+                            <div id="tm-cpu" class="p-2 border border-blue-400 bg-[#263248] rounded cursor-pointer">
+                                <p class="font-bold">CPU</p>
+                                <p id="tm-cpu-val" class="text-xl">5 %</p>
+                            </div>
+                            <div id="tm-net" class="p-2 border border-transparent bg-[#1e1e1e] rounded cursor-pointer">
+                                <p class="font-bold">Ethernet</p>
+                                <p id="tm-net-val" class="text-xs">S: 0,1 O: 0,2 Kb/s</p>
+                            </div>
+                        </div>
+                        <div class="w-2/3 pl-2">
+                           <p class="font-bold text-lg">CPU</p>
+                            <p class="text-xs">Użycie: <span id="tm-cpu-p">5</span>%</p>
+                            <canvas id="cpu-chart"></canvas>
+                            <p class="font-bold text-lg mt-2">Ethernet</p>
+                            <p class="text-xs">S: <span id="tm-net-s">0,1</span> O: <span id="tm-net-o">0,2</span> Kb/s</p>
+                            <canvas id="network-chart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            `;
+            const taskManager = createWindow('Menedżer zadań', taskManagerContent, '15%', '20%', '800px', '500px', 500);
+            
+            const cpuCanvas = document.getElementById('cpu-chart');
+            const netCanvas = document.getElementById('network-chart');
+            const cpuCtx = cpuCanvas.getContext('2d');
+            const netCtx = netCanvas.getContext('2d');
+            
+            let cpuData = Array(60).fill(5);
+            let netData = Array(60).fill(1);
+            let animationFrameId;
+            let errorInterval;
+            let hackerLogInterval;
+
+            function drawSimpleChart(ctx, data, color) {
+                ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+                ctx.fillStyle = 'rgba(59, 130, 246, 0.1)';
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+
+                ctx.beginPath();
+                ctx.moveTo(0, ctx.canvas.height - (data[0] / 100) * ctx.canvas.height);
+                for (let i = 0; i < data.length; i++) {
+                    const x = i * (ctx.canvas.width / 60);
+                    const y = ctx.canvas.height - (data[i] / 100) * ctx.canvas.height;
+                    ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+                ctx.lineTo(ctx.canvas.width, ctx.canvas.height);
+                ctx.lineTo(0, ctx.canvas.height);
+                ctx.closePath();
+                ctx.fill();
+            }
+            
+            let mined = 0;
+            const errorWindows = [];
+            let isMining = true;
+
+            function updateCryptoCharts() {
+                let usage = isMining ? Math.floor(Math.random() * 20) + 50 : Math.random() * 3 + 2;
+                cpuData.push(usage);
+                netData.push(Math.random() * 2);
+
+                if(cpuData.length > 60) cpuData.shift();
+                if(netData.length > 60) netData.shift();
+
+                drawSimpleChart(cpuCtx, cpuData, '#3b82f6');
+                drawSimpleChart(netCtx, netData, '#3b82f6');
+
+                const currentCpu = cpuData[cpuData.length-1];
+                document.getElementById('tm-cpu-val').textContent = `${Math.round(currentCpu)} %`;
+                document.getElementById('tm-cpu-p').textContent = `${Math.round(currentCpu)}`;
+                
+                if (isMining) {
+                    mined += usage * 0.000001;
+                }
+                
+                animationFrameId = requestAnimationFrame(updateCryptoCharts);
+            }
+
+            updateCryptoCharts();
+            
+            hackerLogInterval = setInterval(() => {
+                if (!isMining) {
+                    clearInterval(hackerLogInterval);
+                    return;
+                }
+                const currentUsage = cpuData[cpuData.length-1] || 60;
+                addHackerLog(`Hashrate: ${currentUsage * 1.5} H/s | Zarobiono: ${mined.toFixed(6)} XMR`, 0);
+            }, 5000);
+            
+            errorInterval = setInterval(() => {
+                const errWin = createWindow("Błąd Systemu", `<p class="text-red-400">Error: 0xDEADBEEF at memory location 0xFFFFF.</p>`, `${Math.random()*50+10}%`, `${Math.random()*50+10}%`, '350px', '150px');
+                errorWindows.push(errWin);
+            }, 10000);
+
+            setTimeout(() => {
+                const antivirus = createWindow('Antywirus', `<p class="text-yellow-400">Wykryto podejrzaną aktywność!</p><button id="clean-btn" class="bg-green-500 text-black font-bold p-2 rounded mt-4">Skanuj i usuń zagrożenie</button>`, '50%', '20%', '400px', '150px', 501);
+                document.getElementById('clean-btn').onclick = async () => {
+                    isMining = false;
+                    clearInterval(errorInterval);
+                    clearInterval(hackerLogInterval);
+                    await addHackerLog("Zagrożenie wykryte przez antywirusa. Utracono połączenie.", 200);
+                    errorWindows.forEach(win => win.remove());
+                    antivirus.remove();
+                    createWindow('Antywirus - Wynik', '<p class="text-green-400">Zagrożenie typu Cryptojacker zostało usunięte. System jest czysty.</p>');
+                    document.getElementById('tm-cpu').classList.remove('border-blue-400', 'bg-[#263248]');
+                    endSimulation();
+                }
+            }, 8000);
+        }
+        
+        createTiles();
+    </script>
+</body>
+</html>
